@@ -299,15 +299,28 @@ class Server:
                 await asyncio.sleep(0.1)
 
         # Stop accepting new connections.
+        self.server_state.lame_duck = True
         for server in self.servers:
             server.close()
         for sock in sockets or []:
             sock.close()  # pragma: full coverage
 
-        # Request shutdown on all existing connections.
+        # Request shutdown on all existing connections. Connections accepted just before the
+        # listeners closed whose first request has not been read yet are retired instead, so
+        # an in-flight request is served during the 100 ms window below rather than reset.
+        shut_down: set[Protocols] = set()
         for connection in list(self.server_state.connections):
-            connection.shutdown()
+            if not self.force_exit and not connection.has_received_request:
+                connection.retire(within=0)
+            else:
+                connection.shutdown()
+                shut_down.add(connection)
         await asyncio.sleep(0.1)
+        remaining = [c for c in self.server_state.connections if c not in shut_down]
+        for connection in remaining:
+            connection.shutdown()
+        if remaining:
+            await asyncio.sleep(0)
 
         try:
             async with asyncio.timeout(self.config.timeout_graceful_shutdown):

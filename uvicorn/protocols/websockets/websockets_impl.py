@@ -5,7 +5,7 @@ import http
 import logging
 import warnings
 from collections.abc import Sequence
-from typing import Any, Literal, cast
+from typing import Any, ClassVar, Literal, cast
 from urllib.parse import unquote
 
 import websockets
@@ -60,6 +60,7 @@ class Server:
 
 
 class WebSocketProtocol(WebSocketServerProtocol):
+    has_received_request: ClassVar[bool] = True
     extra_headers: list[tuple[str, str]]
     logger: logging.Logger | logging.LoggerAdapter[Any]
 

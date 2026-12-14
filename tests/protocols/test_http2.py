@@ -1573,3 +1573,27 @@ async def test_lame_duck_serves_connection_that_had_not_started_http2(unused_tcp
         assert [event.status_code for event in events if isinstance(event, zttp.Response)] == [200]
     writer.close()
     await writer.wait_closed()
+
+
+@pytest.mark.parametrize(("http", "http2"), [("zttp", True), (ZttpH2Protocol, False)])
+async def test_shutdown_serves_request_on_just_accepted_http2_connection(
+    unused_tcp_port: int, http: str | type[ZttpH2Protocol], http2: bool
+):
+    app = Response("Hello, world", media_type="text/plain")
+    config = Config(app=app, http=http, http2=http2, lifespan="off", port=unused_tcp_port)
+    async with run_server(config) as server:
+        reader, writer = await asyncio.open_connection("127.0.0.1", unused_tcp_port)
+        try:
+            while not server.server_state.connections:
+                await asyncio.sleep(0)  # pragma: no cover
+            client = H2Client()
+            client.request()
+            writer.write(client.data_to_send())
+            await server.shutdown()
+
+            events = await _read_until(client, reader, zttp.EndOfMessage)
+            assert _goaways(events)[0] == GOAWAY_ALL_STREAMS
+            assert [event.status_code for event in events if isinstance(event, zttp.Response)] == [200]
+        finally:
+            writer.close()
+            await writer.wait_closed()

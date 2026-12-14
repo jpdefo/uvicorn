@@ -6,7 +6,7 @@ import random
 import struct
 from asyncio import TimerHandle
 from io import BytesIO, StringIO
-from typing import Any, Literal, cast
+from typing import Any, ClassVar, Literal, cast
 from urllib.parse import unquote
 
 import wsproto
@@ -66,6 +66,8 @@ class WebsocketBuffer:
 
 
 class WSProtocol(asyncio.Protocol):
+    has_received_request: ClassVar[bool] = True
+
     def __init__(
         self,
         config: Config,

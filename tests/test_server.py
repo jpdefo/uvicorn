@@ -396,3 +396,63 @@ async def test_force_exit_skips_the_rest_of_the_lame_duck(unused_tcp_port: int):
 
     with pytest.raises(OSError):
         await asyncio.open_connection("127.0.0.1", unused_tcp_port)
+
+
+async def _wait_for_connections(server: Server, count: int = 1) -> None:
+    while len(server.server_state.connections) < count:
+        await asyncio.sleep(0)  # pragma: no cover
+
+
+async def test_shutdown_serves_request_on_just_accepted_connection(
+    http_protocol_cls: type[H11Protocol | HttpToolsProtocol], unused_tcp_port: int
+):
+    """A connection accepted right before shutdown, whose request has not been read yet, is served rather than reset.
+
+    See https://github.com/Kludex/uvicorn/discussions/2315.
+    """
+    config = Config(app=ok_app, http=http_protocol_cls, lifespan="off", port=unused_tcp_port)
+    async with run_server(config) as server, _connect(unused_tcp_port) as (reader, writer):
+        await _wait_for_connections(server)
+        writer.write(SIMPLE_GET_REQUEST)
+        await server.shutdown()
+
+        assert b"connection: close" in (await reader.readuntil(b"\r\n\r\n")).lower()
+        assert await reader.readexactly(2) == b"ok"
+        assert await reader.read() == b""
+
+
+async def test_shutdown_closes_just_accepted_idle_connection(
+    http_protocol_cls: type[H11Protocol | HttpToolsProtocol],
+    unused_tcp_port: int,
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    config = Config(app=ok_app, http=http_protocol_cls, lifespan="off", port=unused_tcp_port)
+    async with run_server(config) as server, _connect(unused_tcp_port) as (reader, writer):
+        await _wait_for_connections(server)
+        await server.shutdown()
+
+        assert await reader.read() == b""
+    assert "Waiting for connections to close." not in caplog.text
+
+
+async def test_shutdown_closes_idle_keep_alive_connection_immediately(
+    http_protocol_cls: type[H11Protocol | HttpToolsProtocol], unused_tcp_port: int
+):
+    config = Config(app=ok_app, http=http_protocol_cls, lifespan="off", port=unused_tcp_port)
+    async with (
+        run_server(config) as server,
+        _connect(unused_tcp_port) as (idle_reader, idle_writer),
+        _connect(unused_tcp_port) as (new_reader, new_writer),
+    ):
+        assert b"connection: close" not in await _get(idle_reader, idle_writer)
+        await _wait_for_connections(server, count=2)
+
+        new_writer.write(SIMPLE_GET_REQUEST)
+        shutdown_task = asyncio.create_task(server.shutdown())
+        assert await idle_reader.read() == b""
+        await shutdown_task
+
+        assert b"connection: close" in (await new_reader.readuntil(b"\r\n\r\n")).lower()
+        assert await new_reader.readexactly(2) == b"ok"
+        assert await new_reader.read() == b""

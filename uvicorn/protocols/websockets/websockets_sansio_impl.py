@@ -8,7 +8,7 @@ import struct
 from asyncio import TimerHandle
 from asyncio.transports import BaseTransport, Transport
 from http import HTTPStatus
-from typing import Any, Literal, assert_never, cast
+from typing import Any, ClassVar, Literal, assert_never, cast
 from urllib.parse import unquote
 
 from websockets import __version__ as websockets_version
@@ -48,6 +48,8 @@ STATUS_PHRASES = {status_code: _get_status_phrase(status_code) for status_code i
 
 
 class WebSocketsSansIOProtocol(asyncio.Protocol):
+    has_received_request: ClassVar[bool] = True
+
     def __init__(
         self,
         config: Config,

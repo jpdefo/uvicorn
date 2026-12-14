@@ -21,6 +21,7 @@ class AutoZttpProtocol(asyncio.Protocol):
     """
 
     alpn_protocols: ClassVar[list[str]] = ["h2", "http/1.1"]
+    has_received_request: ClassVar[bool] = False
 
     def __init__(
         self,

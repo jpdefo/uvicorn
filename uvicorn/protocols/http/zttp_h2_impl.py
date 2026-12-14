@@ -83,6 +83,7 @@ class ZttpH2Protocol(asyncio.Protocol):
         self.shutdown_requested = False
         self.draining = False
         self.handling_events = False
+        self.has_received_request = False
 
         # Per-stream state, keyed by HTTP/2 stream id
         self.cycles: dict[int, RequestResponseCycle] = {}
@@ -199,6 +200,7 @@ class ZttpH2Protocol(asyncio.Protocol):
             # the new credit released.
 
     def handle_request(self, event: zttp.Request) -> None:
+        self.has_received_request = True
         if not event.target.isascii():
             self.conn.stream(event.stream_id).reset(0x1)  # PROTOCOL_ERROR, RFC 9113 §8.1.1
             return
@@ -341,7 +343,8 @@ class ZttpH2Protocol(asyncio.Protocol):
         `within` seconds.
         """
         self.deadline = time.monotonic()
-        self.retire_task = self.loop.call_later(random.uniform(0, within), self.go_away)
+        if within > 0:
+            self.retire_task = self.loop.call_later(random.uniform(0, within), self.go_away)
 
     def go_away(self) -> None:
         """

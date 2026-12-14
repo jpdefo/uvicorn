@@ -76,6 +76,7 @@ class ZttpProtocol(asyncio.Protocol):
         self.scope: HTTPScope = None  # type: ignore[assignment]
         self.headers: list[tuple[bytes, bytes]] = None  # type: ignore[assignment]
         self.cycle: RequestResponseCycle = None  # type: ignore[assignment]
+        self.has_received_request = False
 
     # Protocol interface
     def connection_made(  # type: ignore[override]
@@ -153,6 +154,7 @@ class ZttpProtocol(asyncio.Protocol):
     def handle_events(self, event: zttp.Event) -> None:
         while event is not zttp.NEED_DATA:
             if isinstance(event, zttp.Request):
+                self.has_received_request = True
                 # Pipelined HTTP requests and WebSocket upgrades may be processed after the keep-alive timer is armed.
                 self._unset_keepalive_if_required()
                 if not event.target.isascii():
